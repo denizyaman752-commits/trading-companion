@@ -1,6 +1,6 @@
 """Prüft, dass die Webseite (Lotwise) genau so rechnet wie die Python-Engine.
 
-Der Test nimmt den Rechenkern direkt aus der veröffentlichten Lotwise-Seite,
+Der Test nimmt den Rechenkern direkt aus der veröffentlichten Lotwise-Seite (engine.js),
 führt ihn mit Node.js aus und vergleicht 600 Zufallsfälle (Long und Short,
 Gebühren, Slippage, Funding, Mengenschritt, Mindestmenge, Mindestwert, Hebel)
 mit der Python-Engine. Dazu kommen feste Grenzfälle.
@@ -67,9 +67,12 @@ process.stdout.write(JSON.stringify(out));
 """
 
 
-def rechenkern_aus_seite(html: str) -> str:
-    """Der Rechenkern steht im ersten <script> bis zur Zeile mit module.exports."""
-    skript = re.search(r"<script>([\s\S]*?)</script>", html).group(1)
+def rechenkern_aus_seite(seite: Path) -> str:
+    """Der Rechenkern liegt als engine.js neben der Seite (ältere Versionen: im ersten <script>)."""
+    datei = seite.parent / "engine.js"
+    if datei.is_file():
+        return datei.read_text(encoding="utf-8")
+    skript = re.search(r"<script>([\s\S]*?)</script>", seite.read_text(encoding="utf-8")).group(1)
     ende = skript.index("module.exports")
     ende = skript.index("\n", ende)
     return skript[:ende]
@@ -142,7 +145,7 @@ class TestWebGleichPython(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.kern = ROOT / "tests" / ".lotwise_kern.js"
-        cls.kern.write_text(rechenkern_aus_seite(SEITE.read_text(encoding="utf-8")), encoding="utf-8")
+        cls.kern.write_text(rechenkern_aus_seite(SEITE), encoding="utf-8")
         cls.runner = ROOT / "tests" / ".lotwise_runner.js"
         cls.runner.write_text(NODE_RUNNER, encoding="utf-8")
 
