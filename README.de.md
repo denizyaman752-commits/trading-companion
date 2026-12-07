@@ -1,6 +1,6 @@
 # Trading Companion – Berechnungsengine
 
-**Web-Version zum Ausprobieren:** https://denizyaman752-commits.github.io/trading-companion/
+**Web-Version (Lotwise):** https://denizyaman752-commits.github.io/ – die einzige veröffentlichte Version. Die alte Adresse `/trading-companion/` leitet dorthin weiter.
 
 Rechner für **lineare Krypto-Futures** (USDT/USDC) mit Long und Short.
 Reines Python, **keine Zusatzpakete** nötig. Alle Werte werden mit `Decimal` gerechnet, nicht mit Float.
@@ -40,7 +40,7 @@ trading_companion/
 │   ├── pnl.py                 PnL, Gebühren, R-Multiple, mehrere Fills (Average-Cost)
 │   ├── break_even.py          Break-even-Preis
 │   └── analytics.py           Winrate, Profit Factor, Expectancy, Drawdown
-└── tests/                     56 Tests mit nachgerechneten Referenzfällen
+└── tests/                     56 Tests mit nachgerechneten Referenzfällen + Vergleich Webseite gegen Python
 ```
 
 ## Die wichtigsten Regeln
