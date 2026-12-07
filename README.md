@@ -2,7 +2,7 @@
 
 Position size, risk/reward, PnL and break-even calculator for **linear crypto futures** (USDT/USDC), Long and Short.
 
-**▶ Live:** https://denizyaman752-commits.github.io/ (Lotwise) · English, Deutsch, Türkçe · no login, your inputs never leave your browser
+**▶ Live:** https://denizyaman752-commits.github.io/ (Lotwise calculator) · https://denizyaman752-commits.github.io/trade/ (practice: live charts, paper trading, replay) · English, Deutsch, Türkçe · no login, no real orders
 
 This repository holds the tested Python engine and the tests. The web page itself lives in the repository [`denizyaman752-commits.github.io`](https://github.com/denizyaman752-commits/denizyaman752-commits.github.io) – that is the **only** published version. The old address `/trading-companion/` forwards there.
 
@@ -23,7 +23,7 @@ This repository holds the tested Python engine and the tests. The web page itsel
 - **Never above budget.** The quantity is always rounded **down** to the lot step.
 - **Wrong inputs are rejected, never silently fixed.** Long: stop below entry. Short: stop above entry.
 - **Leverage only changes margin, not risk.**
-- **58 tests.** 56 unit tests with hand-calculated reference cases, plus `tests/test_web_engine.py`, which runs the calculation code of the published web page with Node.js and compares it with the Python engine on 600 random cases and 12 edge cases (Long/Short, fees, slippage, funding, lot step, minimums, contracts).
+- **59 tests.** 56 unit tests with hand-calculated reference cases; `tests/test_web_engine.py` runs the calculation code of the published page (`engine.js`) with Node.js and compares it with the Python engine on 600 random cases and 12 edge cases; `tests/test_paper_engine.py` runs 76 hand-calculated checks of the paper-trading engine (`paper.js`): gaps, stop and target in one candle, limit fills, liquidation, funding, replay without future candles.
 
 ## Run the Python version
 
@@ -61,7 +61,7 @@ engine/               calculation logic
   break_even.py       break-even price
   analytics.py        win rate, profit factor, expectancy, drawdown
   validation.py       stop/TP on the correct side
-tests/                56 engine tests + web-vs-Python comparison
+tests/                56 engine tests, web-vs-Python comparison, paper-trading tests
 ```
 
 ## License
