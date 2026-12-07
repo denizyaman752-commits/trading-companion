@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2 – 2026-12-07
+**New: Practice page** (https://denizyaman752-commits.github.io/trade/)
+- Live candlestick charts from Binance and OKX public market data (no API key, no account, no real orders possible).
+- Paper trading with a virtual account (10,000 USDT): Long/Short, market and limit orders, stop-loss and take-profit, leverage with isolated margin and estimated liquidation, fees, slippage and funding.
+- Chart replay: pick a start time, step candle by candle, play/pause, step back (account restored exactly). Future candles are loaded in the background but never shown.
+- Honest fill rules: gaps fill at the open, stop-loss and take-profit in the same candle count as stop-loss and are marked "uncertain".
+- Journal with notes and statistics (win rate, profit factor, average result, average R, max drawdown). Export/import of the accounts as a file.
+- The calculation core is now one shared file (`engine.js`) for the calculator and the practice page.
+
+**Tests**
+- `tests/paper_engine_test.js` (76 checks, every number calculated by hand) and `tests/test_paper_engine.py` to run it with the other tests.
+
+
 ## 1.1 – 2026-12-07
 **Calculation**
 - Web page now checks the exchange's minimum quantity and minimum order value, like the Python engine.
