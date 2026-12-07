@@ -1,27 +1,29 @@
-# Trading Companion
+# Lotwise – calculation engine (Trading Companion)
 
 Position size, risk/reward, PnL and break-even calculator for **linear crypto futures** (USDT/USDC), Long and Short.
 
-**▶ Live demo:** https://denizyaman752-commits.github.io/trading-companion/ · English, Deutsch, Türkçe · no login, nothing is sent anywhere
+**▶ Live:** https://denizyaman752-commits.github.io/ (Lotwise) · English, Deutsch, Türkçe · no login, your inputs never leave your browser
 
-![Trading Companion](screenshot.png)
+This repository holds the tested Python engine and the tests. The web page itself lives in the repository [`denizyaman752-commits.github.io`](https://github.com/denizyaman752-commits/denizyaman752-commits.github.io) – that is the **only** published version. The old address `/trading-companion/` forwards there.
+
+![Lotwise](screenshot.png)
 
 ## What it calculates
 
 | Calculator | Result |
 |---|---|
-| Position size + R:R | Quantity (rounded down to the exchange's lot step), position value, estimated margin, loss at stop gross/net, R:R gross/net |
+| Position size + R:R | Quantity (rounded down to the exchange's lot step, checked against minimum quantity and minimum order value), position value, estimated margin, loss at stop gross/net incl. fees, slippage and optional funding, R:R gross/net |
 | Trade PnL | Gross PnL, fees, funding, net PnL, result in R |
 | Break-even | Exit price at which you are at 0 after fees |
 
 ## Why it is accurate
 
-- **Exact decimal math.** Python uses `Decimal`, the web version uses BigInt fixed-point. No floating-point errors such as `0.1 + 0.2 = 0.30000000000000004`.
+- **Exact decimal math.** Python uses `Decimal`, the web version uses big-integer fixed-point with 30 decimal places (native BigInt, or an exact fallback on old phones). No floating-point errors such as `0.1 + 0.2 = 0.30000000000000004`.
 - **Costs included.** Fees, slippage and funding are part of the risk, so the stop really costs what you planned.
 - **Never above budget.** The quantity is always rounded **down** to the lot step.
 - **Wrong inputs are rejected, never silently fixed.** Long: stop below entry. Short: stop above entry.
 - **Leverage only changes margin, not risk.**
-- **56 unit tests** with hand-calculated reference cases. The browser version was checked against the Python engine on 5,000+ random cases with 0 differences.
+- **58 tests.** 56 unit tests with hand-calculated reference cases, plus `tests/test_web_engine.py`, which runs the calculation code of the published web page with Node.js and compares it with the Python engine on 600 random cases and 12 edge cases (Long/Short, fees, slippage, funding, lot step, minimums, contracts).
 
 ## Run the Python version
 
@@ -29,6 +31,8 @@ No extra packages needed.
 
 ```bash
 python3 -m unittest -v     # run all tests
+# web vs. Python: put the folder denizyaman752-commits.github.io next to this folder
+# (or set LOTWISE_HTML=/path/to/index.html); needs Node.js, otherwise skipped
 python3 rechner.py         # terminal calculator (German UI)
 ```
 
@@ -48,7 +52,7 @@ Pass values as **text** (`"0.1"`, not `0.1`). Floats are rejected on purpose.
 ## Project structure
 
 ```
-index.html            web version (single file, runs offline)
+index.html            forwards to the live page (Lotwise)
 rechner.py            terminal calculator
 engine/               calculation logic
   position_sizing.py  position size incl. fees, slippage, funding
@@ -57,8 +61,12 @@ engine/               calculation logic
   break_even.py       break-even price
   analytics.py        win rate, profit factor, expectancy, drawdown
   validation.py       stop/TP on the correct side
-tests/                56 tests
+tests/                56 engine tests + web-vs-Python comparison
 ```
+
+## License
+
+MIT – see [LICENSE](LICENSE). Changes: [CHANGELOG.md](CHANGELOG.md). Found a bug? [Open an issue](https://github.com/denizyaman752-commits/trading-companion/issues).
 
 ## Disclaimer
 
