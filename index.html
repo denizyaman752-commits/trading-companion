@@ -127,64 +127,276 @@ footer a{color:var(--ink)}
   </div>
 </footer>
 <script>
-/* Trading Companion – browser engine (port of the tested Python engine, formula_version 1.0.0)
-   Exact decimal math with BigInt fixed-point (30 decimal places), no floats in calculations. */
-const SCALE_DIGITS = 30n;
-const SCALE = 10n ** SCALE_DIGITS;
-
+var __defProp = Object.defineProperty;
+var __defProps = Object.defineProperties;
+var __getOwnPropDescs = Object.getOwnPropertyDescriptors;
+var __getOwnPropSymbols = Object.getOwnPropertySymbols;
+var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __propIsEnum = Object.prototype.propertyIsEnumerable;
+var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+var __spreadValues = (a, b) => {
+  for (var prop in b || (b = {}))
+    if (__hasOwnProp.call(b, prop))
+      __defNormalProp(a, prop, b[prop]);
+  if (__getOwnPropSymbols)
+    for (var prop of __getOwnPropSymbols(b)) {
+      if (__propIsEnum.call(b, prop))
+        __defNormalProp(a, prop, b[prop]);
+    }
+  return a;
+};
+var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
+const BIG = typeof BigInt === "function";
+const I = BIG ? (function() {
+  const Z = BigInt(0);
+  return {
+    from: (x) => BigInt(x),
+    add: (a, b) => a + b,
+    sub: (a, b) => a - b,
+    mul: (a, b) => a * b,
+    div: (a, b) => a / b,
+    neg: (a) => -a,
+    cmp: (a, b) => a < b ? -1 : a > b ? 1 : 0,
+    sign: (a) => a < Z ? -1 : a > Z ? 1 : 0,
+    str: (a) => a.toString(),
+    pow10: (n) => BigInt("1" + "0".repeat(n))
+  };
+})() : /* @__PURE__ */ (function() {
+  const BASE = 1e7, W = 7;
+  const norm = (s, d) => {
+    while (d.length && d[d.length - 1] === 0) d.pop();
+    return { s: d.length ? s : 0, d };
+  };
+  const from = (x) => {
+    let t = String(x).trim(), s = 1;
+    if (t[0] === "-") {
+      s = -1;
+      t = t.slice(1);
+    } else if (t[0] === "+") {
+      t = t.slice(1);
+    }
+    t = t.replace(/^0+/, "");
+    const d = [];
+    for (let i = t.length; i > 0; i -= W) d.push(parseInt(t.slice(Math.max(0, i - W), i), 10));
+    return norm(s, d);
+  };
+  const cmpM = (a, b) => {
+    if (a.length !== b.length) return a.length < b.length ? -1 : 1;
+    for (let i = a.length - 1; i >= 0; i--) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+    return 0;
+  };
+  const addM = (a, b) => {
+    const r = [];
+    let c = 0;
+    for (let i = 0; i < Math.max(a.length, b.length) || c; i++) {
+      const v = (a[i] || 0) + (b[i] || 0) + c;
+      r.push(v % BASE);
+      c = Math.floor(v / BASE);
+    }
+    return r;
+  };
+  const subM = (a, b) => {
+    const r = [];
+    let c = 0;
+    for (let i = 0; i < a.length; i++) {
+      let v = a[i] - (b[i] || 0) - c;
+      c = 0;
+      if (v < 0) {
+        v += BASE;
+        c = 1;
+      }
+      r.push(v);
+    }
+    return r;
+  };
+  const mulSmall = (a, k) => {
+    const r = [];
+    let c = 0;
+    for (let i = 0; i < a.length || c; i++) {
+      const v = (a[i] || 0) * k + c;
+      r.push(v % BASE);
+      c = Math.floor(v / BASE);
+    }
+    return r;
+  };
+  const mulM = (a, b) => {
+    const r = new Array(a.length + b.length).fill(0);
+    for (let i = 0; i < a.length; i++) {
+      let c = 0;
+      for (let j = 0; j < b.length || c; j++) {
+        const v = r[i + j] + a[i] * (b[j] || 0) + c;
+        r[i + j] = v % BASE;
+        c = Math.floor(v / BASE);
+      }
+    }
+    return r;
+  };
+  const trim = (d) => {
+    while (d.length && d[d.length - 1] === 0) d.pop();
+    return d;
+  };
+  const divM = (a, b) => {
+    const q = new Array(a.length).fill(0);
+    let r = [];
+    for (let i = a.length - 1; i >= 0; i--) {
+      r.unshift(a[i]);
+      trim(r);
+      let lo = 0, hi = BASE - 1;
+      while (lo < hi) {
+        const m = Math.ceil((lo + hi) / 2);
+        if (cmpM(trim(mulSmall(b, m)), r) <= 0) lo = m;
+        else hi = m - 1;
+      }
+      if (lo) r = trim(subM(r, trim(mulSmall(b, lo))));
+      q[i] = lo;
+    }
+    return q;
+  };
+  const add = (a, b) => {
+    if (!a.s) return b;
+    if (!b.s) return a;
+    if (a.s === b.s) return norm(a.s, addM(a.d, b.d));
+    const c = cmpM(a.d, b.d);
+    if (c === 0) return { s: 0, d: [] };
+    return c > 0 ? norm(a.s, subM(a.d, b.d)) : norm(b.s, subM(b.d, a.d));
+  };
+  const neg = (a) => ({ s: -a.s, d: a.d });
+  return {
+    from,
+    add,
+    sub: (a, b) => add(a, neg(b)),
+    neg,
+    mul: (a, b) => norm(a.s * b.s, mulM(a.d, b.d)),
+    div: (a, b) => norm(a.s * b.s, divM(a.d, b.d)),
+    cmp: (a, b) => {
+      if (a.s !== b.s) return a.s < b.s ? -1 : 1;
+      return a.s === 0 ? 0 : a.s * cmpM(a.d, b.d);
+    },
+    sign: (a) => a.s,
+    str: (a) => {
+      if (!a.s) return "0";
+      let t = String(a.d[a.d.length - 1]);
+      for (let i = a.d.length - 2; i >= 0; i--) t += String(a.d[i]).padStart(W, "0");
+      return (a.s < 0 ? "-" : "") + t;
+    },
+    pow10: (n) => from("1" + "0".repeat(n))
+  };
+})();
+const SCALE_DIGITS = 30;
+const SCALE = I.pow10(SCALE_DIGITS);
+const I0 = I.from(0), I1 = I.from(1), I2 = I.from(2);
 class Dec {
-  constructor(raw) { this.v = raw; }               // raw = BigInt scaled by SCALE
+  constructor(raw) {
+    this.v = raw;
+  }
+  // raw = big integer scaled by SCALE
   static of(x) {
     if (x instanceof Dec) return x;
     let s = String(x).trim().replace(",", ".");
     if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(s)) throw new CalcError("INVALID_DECIMAL", "invalid number");
-    let exp = 0n;
+    let exp = 0;
     const ei = s.toLowerCase().indexOf("e");
-    if (ei >= 0) { exp = BigInt(s.slice(ei + 1)); s = s.slice(0, ei); }
-    let neg = s.startsWith("-");
+    if (ei >= 0) {
+      exp = parseInt(s.slice(ei + 1), 10);
+      s = s.slice(0, ei);
+    }
+    const neg = s.charAt(0) === "-";
     s = s.replace(/^[+-]/, "");
-    let [ip, fp = ""] = s.split(".");
-    let digits = BigInt((ip || "0") + fp) ;
-    let scale = BigInt(fp.length) - exp;               // value = digits * 10^-scale
-    let raw = scale <= SCALE_DIGITS ? digits * 10n ** (SCALE_DIGITS - scale) : digits / 10n ** (scale - SCALE_DIGITS);
-    return new Dec(neg ? -raw : raw);
+    const parts = s.split("."), ip = parts[0], fp = parts[1] || "";
+    const digits = I.from((ip || "0") + fp);
+    const scale = fp.length - exp;
+    const raw = scale <= SCALE_DIGITS ? I.mul(digits, I.pow10(SCALE_DIGITS - scale)) : I.div(digits, I.pow10(scale - SCALE_DIGITS));
+    return new Dec(neg ? I.neg(raw) : raw);
   }
-  add(o) { return new Dec(this.v + Dec.of(o).v); }
-  sub(o) { return new Dec(this.v - Dec.of(o).v); }
-  mul(o) { return new Dec((this.v * Dec.of(o).v) / SCALE); }
-  div(o) { const b = Dec.of(o).v; if (b === 0n) throw new CalcError("DIVISION_BY_ZERO", "division by zero"); return new Dec((this.v * SCALE) / b); }
-  neg() { return new Dec(-this.v); }
-  abs() { return this.v < 0n ? this.neg() : this; }
-  cmp(o) { const b = Dec.of(o).v; return this.v < b ? -1 : this.v > b ? 1 : 0; }
-  lt(o) { return this.cmp(o) < 0; } gt(o) { return this.cmp(o) > 0; }
-  le(o) { return this.cmp(o) <= 0; } ge(o) { return this.cmp(o) >= 0; }
-  isZero() { return this.v === 0n; }
-  floorToStep(step) { step = Dec.of(step); let q = this.v / step.v; if (this.v < 0n && q * step.v !== this.v) q -= 1n; return new Dec(q * step.v); }
-  ceilToStep(step) { step = Dec.of(step); let q = this.v / step.v; if (this.v > 0n && q * step.v !== this.v) q += 1n; return new Dec(q * step.v); }
-  toFixed(n) {                                        // round half up for display
-    const neg = this.v < 0n; let a = neg ? -this.v : this.v;
-    const f = 10n ** (SCALE_DIGITS - BigInt(n));
-    a = (a + f / 2n) / f;
-    let s = a.toString().padStart(n + 1, "0");
+  add(o) {
+    return new Dec(I.add(this.v, Dec.of(o).v));
+  }
+  sub(o) {
+    return new Dec(I.sub(this.v, Dec.of(o).v));
+  }
+  mul(o) {
+    return new Dec(I.div(I.mul(this.v, Dec.of(o).v), SCALE));
+  }
+  div(o) {
+    const b = Dec.of(o).v;
+    if (I.sign(b) === 0) throw new CalcError("DIVISION_BY_ZERO", "division by zero");
+    return new Dec(I.div(I.mul(this.v, SCALE), b));
+  }
+  neg() {
+    return new Dec(I.neg(this.v));
+  }
+  abs() {
+    return I.sign(this.v) < 0 ? this.neg() : this;
+  }
+  cmp(o) {
+    return I.cmp(this.v, Dec.of(o).v);
+  }
+  lt(o) {
+    return this.cmp(o) < 0;
+  }
+  gt(o) {
+    return this.cmp(o) > 0;
+  }
+  le(o) {
+    return this.cmp(o) <= 0;
+  }
+  ge(o) {
+    return this.cmp(o) >= 0;
+  }
+  isZero() {
+    return I.sign(this.v) === 0;
+  }
+  floorToStep(step) {
+    step = Dec.of(step);
+    let q = I.div(this.v, step.v);
+    if (I.sign(this.v) < 0 && I.cmp(I.mul(q, step.v), this.v) !== 0) q = I.sub(q, I1);
+    return new Dec(I.mul(q, step.v));
+  }
+  ceilToStep(step) {
+    step = Dec.of(step);
+    let q = I.div(this.v, step.v);
+    if (I.sign(this.v) > 0 && I.cmp(I.mul(q, step.v), this.v) !== 0) q = I.add(q, I1);
+    return new Dec(I.mul(q, step.v));
+  }
+  toFixed(n) {
+    const neg = I.sign(this.v) < 0;
+    let a = neg ? I.neg(this.v) : this.v;
+    const f = I.pow10(SCALE_DIGITS - n);
+    a = I.div(I.add(a, I.div(f, I2)), f);
+    const s = I.str(a).padStart(n + 1, "0");
     const out = n > 0 ? s.slice(0, -n) + "." + s.slice(-n) : s;
-    return (neg && a !== 0n ? "-" : "") + out;
+    return (neg && I.sign(a) !== 0 ? "-" : "") + out;
   }
-  toPlain() {                                         // full precision, trailing zeros removed
-    let s = this.toFixed(Number(SCALE_DIGITS));
-    if (s.includes(".")) s = s.replace(/0+$/, "").replace(/\.$/, "");
+  toPlain() {
+    let s = this.toFixed(SCALE_DIGITS);
+    if (s.indexOf(".") >= 0) s = s.replace(/0+$/, "").replace(/\.$/, "");
     return s === "-0" ? "0" : s;
   }
-  toNumber() { return Number(this.toFixed(12)); }
+  toNumber() {
+    return Number(this.toFixed(12));
+  }
 }
-const D = x => Dec.of(x);
+const D = (x) => Dec.of(x);
 const ZERO = D("0"), ONE = D("1"), HUNDRED = D("100");
-
-class CalcError extends Error { constructor(code, msg) { super(msg); this.code = code; } }
-
-function positive(v, name) { const d = D(v); if (d.le(ZERO)) throw new CalcError("VALIDATION_ERROR", name + "_POSITIVE"); return d; }
-function nonNeg(v, name) { const d = D(v); if (d.lt(ZERO)) throw new CalcError("VALIDATION_ERROR", name + "_NEGATIVE"); return d; }
-function opt(v, check, name) { return (v === null || v === undefined || String(v).trim() === "") ? null : check(v, name); }
-
+class CalcError extends Error {
+  constructor(code, msg) {
+    super(msg);
+    this.code = code;
+  }
+}
+function positive(v, name) {
+  const d = D(v);
+  if (d.le(ZERO)) throw new CalcError("VALIDATION_ERROR", name + "_POSITIVE");
+  return d;
+}
+function nonNeg(v, name) {
+  const d = D(v);
+  if (d.lt(ZERO)) throw new CalcError("VALIDATION_ERROR", name + "_NEGATIVE");
+  return d;
+}
+function opt(v, check, name) {
+  return v === null || v === void 0 || String(v).trim() === "" ? null : check(v, name);
+}
 function validateStop(side, E, S) {
   if (side === "LONG" && !S.lt(E)) throw new CalcError("INVALID_STOP_DIRECTION", "STOP_LONG");
   if (side === "SHORT" && !S.gt(E)) throw new CalcError("INVALID_STOP_DIRECTION", "STOP_SHORT");
@@ -194,22 +406,20 @@ function validateTP(side, E, T) {
   if (side === "LONG" && !T.gt(E)) throw new CalcError("INVALID_TAKE_PROFIT_DIRECTION", "TP_LONG");
   if (side === "SHORT" && !T.lt(E)) throw new CalcError("INVALID_TAKE_PROFIT_DIRECTION", "TP_SHORT");
 }
-
-/* costs: { entryFee, exitFee (decimal rates, null = missing), slippageBps, funding } */
 function makeCosts(c = {}) {
   const fe = opt(c.entryFee, nonNeg, "FEE"), fx = opt(c.exitFee, nonNeg, "FEE");
   const sb = opt(c.slippageBps, nonNeg, "SLIPPAGE");
-  const fr = (c.funding === null || c.funding === undefined || String(c.funding).trim() === "") ? null : D(c.funding);
+  const fr = c.funding === null || c.funding === void 0 || String(c.funding).trim() === "" ? null : D(c.funding);
   for (const r of [fe, fx]) if (r !== null && r.ge(ONE)) throw new CalcError("VALIDATION_ERROR", "FEE_TOO_HIGH");
   const warnings = [];
   if (fe === null || fx === null) warnings.push("FEES_NOT_INCLUDED");
   if (sb === null) warnings.push("SLIPPAGE_NOT_INCLUDED");
-  if (fr === null) warnings.push("FUNDING_NOT_INCLUDED"); else warnings.push("FUNDING_ESTIMATED");
-  return { fe: fe ?? ZERO, fx: fx ?? ZERO, slip: sb === null ? ZERO : sb.div("10000"), funding: fr ?? ZERO, warnings };
+  if (fr === null) warnings.push("FUNDING_NOT_INCLUDED");
+  else warnings.push("FUNDING_ESTIMATED");
+  return { fe: fe != null ? fe : ZERO, fx: fx != null ? fx : ZERO, slip: sb === null ? ZERO : sb.div("10000"), funding: fr != null ? fr : ZERO, warnings };
 }
 const advEntry = (side, p, s) => side === "LONG" ? p.mul(ONE.add(s)) : p.mul(ONE.sub(s));
 const advExit = (side, p, s) => side === "LONG" ? p.mul(ONE.sub(s)) : p.mul(ONE.add(s));
-
 function positionSize({ side, equity, riskPercent, entry, stop, multiplier = "1", qtyStep = null, leverage = null, costs = {} }) {
   const eq = positive(equity, "EQUITY"), rp = positive(riskPercent, "RISK");
   if (rp.gt(HUNDRED)) throw new CalcError("VALIDATION_ERROR", "RISK_MAX");
@@ -227,29 +437,46 @@ function positionSize({ side, equity, riskPercent, entry, stop, multiplier = "1"
   if (riskPU.le(ZERO)) throw new CalcError("VALIDATION_ERROR", "RISK_PER_UNIT");
   const qRaw = riskCash.div(riskPU);
   let q;
-  if (step) q = qRaw.floorToStep(step); else { q = qRaw; warnings.push("NO_QUANTITY_STEP"); }
+  if (step) q = qRaw.floorToStep(step);
+  else {
+    q = qRaw;
+    warnings.push("NO_QUANTITY_STEP");
+  }
   if (q.le(ZERO)) throw new CalcError("ORDER_BELOW_MINIMUM", "QTY_ZERO");
   const notional = q.mul(E).mul(M);
   const stopDist = E.sub(S).abs();
   const gross = q.mul(stopDist).mul(M);
   const netRisk = q.mul(riskPU);
   let margin = null;
-  if (L) { margin = notional.div(L); if (margin.gt(eq)) warnings.push("MARGIN_EXCEEDS_EQUITY"); }
+  if (L) {
+    margin = notional.div(L);
+    if (margin.gt(eq)) warnings.push("MARGIN_EXCEEDS_EQUITY");
+  }
   if (rp.gt(D("5"))) warnings.push("HIGH_RISK_PERCENT");
   warnings.push(...c.warnings, "ESTIMATE_MARGIN");
   return {
-    riskBudget: riskCash, quantity: q, quantityRaw: qRaw, notional, margin,
-    stopDistance: stopDist, stopDistancePercent: stopDist.div(E).mul(HUNDRED),
-    grossLoss: gross, fees: q.mul(feePU), slippage: q.mul(priceLossPU).sub(gross),
-    funding: q.mul(fundPU), netRisk, riskPerUnit: riskPU,
-    budgetUsedPercent: netRisk.div(riskCash).mul(HUNDRED), warnings,
+    riskBudget: riskCash,
+    quantity: q,
+    quantityRaw: qRaw,
+    notional,
+    margin,
+    stopDistance: stopDist,
+    stopDistancePercent: stopDist.div(E).mul(HUNDRED),
+    grossLoss: gross,
+    fees: q.mul(feePU),
+    slippage: q.mul(priceLossPU).sub(gross),
+    funding: q.mul(fundPU),
+    netRisk,
+    riskPerUnit: riskPU,
+    budgetUsedPercent: netRisk.div(riskCash).mul(HUNDRED),
+    warnings
   };
 }
-
 function riskReward({ side, entry, stop, takeProfit, multiplier = "1", costs = {} }) {
   const E = positive(entry, "ENTRY"), S = positive(stop, "STOP"), T = positive(takeProfit, "TP"), M = positive(multiplier, "MULT");
   const c = makeCosts(costs);
-  validateStop(side, E, S); validateTP(side, E, T);
+  validateStop(side, E, S);
+  validateTP(side, E, T);
   const ae = advEntry(side, E, c.slip), aStop = advExit(side, S, c.slip), aTp = advExit(side, T, c.slip);
   const sign = side === "LONG" ? ONE : ONE.neg();
   const entryFee = ae.mul(M).mul(c.fe), fund = ae.mul(M).mul(c.funding);
@@ -257,11 +484,11 @@ function riskReward({ side, entry, stop, takeProfit, multiplier = "1", costs = {
   const netReward = sign.mul(aTp.sub(ae)).mul(M).sub(entryFee).sub(aTp.mul(M).mul(c.fx)).sub(fund);
   const warnings = [...c.warnings];
   let netRR = null;
-  if (netRisk.le(ZERO) || netReward.le(ZERO)) warnings.push("NO_POSITIVE_NET_RR"); else netRR = netReward.div(netRisk);
+  if (netRisk.le(ZERO) || netReward.le(ZERO)) warnings.push("NO_POSITIVE_NET_RR");
+  else netRR = netReward.div(netRisk);
   const grossRisk = E.sub(S).abs().mul(M), grossReward = T.sub(E).abs().mul(M);
   return { grossRR: grossReward.div(grossRisk), netRR, netRiskPU: netRisk, netRewardPU: netReward, warnings };
 }
-
 function tradePnl({ side, quantity, entry, exit, multiplier = "1", entryFee = null, exitFee = null, funding = "0", initialRisk = null }) {
   const q = positive(quantity, "QTY"), E = positive(entry, "ENTRY"), X = positive(exit, "EXIT"), M = positive(multiplier, "MULT");
   const gross = side === "LONG" ? q.mul(M).mul(X.sub(E)) : q.mul(M).mul(E.sub(X));
@@ -271,277 +498,439 @@ function tradePnl({ side, quantity, entry, exit, multiplier = "1", entryFee = nu
   let fees = null, known = ZERO;
   if (fe !== null) known = known.add(q.mul(E).mul(M).mul(fe));
   if (fx !== null) known = known.add(q.mul(X).mul(M).mul(fx));
-  if (fe === null || fx === null) { warnings.push("FEES_INCOMPLETE"); if (!known.isZero()) fees = known; } else fees = known;
-  const net = gross.sub(fees ?? ZERO).sub(fund);
-  const ir = opt(initialRisk, x => D(x), "RISK");
+  if (fe === null || fx === null) {
+    warnings.push("FEES_INCOMPLETE");
+    if (!known.isZero()) fees = known;
+  } else fees = known;
+  const net = gross.sub(fees != null ? fees : ZERO).sub(fund);
+  const ir = opt(initialRisk, (x) => D(x), "RISK");
   const r = ir && ir.gt(ZERO) ? net.div(ir) : null;
   return { gross, fees, funding: fund, net, r, warnings };
 }
-
 function breakEven({ side, entry, multiplier = "1", entryFee = null, exitFee = null, extraCostPerUnit = "0" }) {
+  var _a, _b;
   const E = positive(entry, "ENTRY"), M = positive(multiplier, "MULT");
   const warnings = [];
   if (entryFee === null || exitFee === null || String(entryFee).trim() === "" || String(exitFee).trim() === "") warnings.push("FEES_NOT_INCLUDED");
-  const fe = opt(entryFee, nonNeg, "FEE") ?? ZERO, fx = opt(exitFee, nonNeg, "FEE") ?? ZERO, c = D(extraCostPerUnit);
+  const fe = (_a = opt(entryFee, nonNeg, "FEE")) != null ? _a : ZERO, fx = (_b = opt(exitFee, nonNeg, "FEE")) != null ? _b : ZERO, c = D(extraCostPerUnit);
   if (fx.ge(ONE)) throw new CalcError("VALIDATION_ERROR", "FEE_TOO_HIGH");
-  const price = side === "LONG"
-    ? E.mul(ONE.add(fe)).add(c.div(M)).div(ONE.sub(fx))
-    : E.mul(ONE.sub(fe)).sub(c.div(M)).div(ONE.add(fx));
+  const price = side === "LONG" ? E.mul(ONE.add(fe)).add(c.div(M)).div(ONE.sub(fx)) : E.mul(ONE.sub(fe)).sub(c.div(M)).div(ONE.add(fx));
   if (price.le(ZERO)) throw new CalcError("VALIDATION_ERROR", "BREAK_EVEN_INVALID");
   warnings.push("ESTIMATE_COSTS");
   return { price, movePercent: price.sub(E).abs().div(E).mul(HUNDRED), warnings };
 }
-
 if (typeof module !== "undefined") module.exports = { Dec, D, CalcError, positionSize, riskReward, tradePnl, breakEven };
-
 {
-const T = {
-  en: {
-    heroTitle: "Size every futures trade to your risk",
-    heroText: "Position size, risk/reward, PnL and break-even for linear USDT/USDC futures. Fees and slippage included, exact decimal math, runs fully in your browser.",
-    chipFees: "Fees + slippage", chipExact: "Exact decimals", chipPrivate: "No login, no data sent",
-    tabPs: "Position size + R:R", tabPnl: "Trade PnL", tabBe: "Break-even",
-    equity: "Account balance (USDT)", risk: "Risk per trade (%)", entry: "Entry price", stop: "Stop-loss price",
-    tp: "Take-profit price", lev: "Leverage", step: "Quantity step", mult: "Contract multiplier",
-    feeIn: "Entry fee (%)", feeOut: "Exit fee (%)", slip: "Slippage (bps)", qty: "Quantity", exit: "Exit price",
-    funding: "Funding paid (USDT)", initRisk: "Initial risk (USDT)", optional: "optional",
-    gMarket: "Exchange settings", gCosts: "Costs",
-    resQty: "Position size", resBudget: "Risk budget", resNotional: "Position value", resMargin: "Margin (estimated)",
-    resStopDist: "Stop distance", resGross: "Loss at stop (gross)", resFees: "+ Fees", resSlip: "+ Slippage",
-    resNet: "= Loss at stop (net)", ofBudget: "of budget", resProfit: "Profit at TP (net)", rrGross: "R:R gross",
-    rrNet: "R:R net", noNetRR: "no profit after costs", units: "units",
-    resPnl: "Net PnL", resGrossPnl: "Gross PnL", resFeesPnl: "Fees", resFunding: "Funding", resR: "Result in R",
-    resBe: "Break-even price", resMove: "Required move",
-    fill: "Fill in the fields to see the result.",
-    errors: {
-      STOP_LONG: "For LONG the stop-loss must be BELOW the entry.", STOP_SHORT: "For SHORT the stop-loss must be ABOVE the entry.",
-      TP_LONG: "For LONG the take-profit must be ABOVE the entry.", TP_SHORT: "For SHORT the take-profit must be BELOW the entry.",
-      QTY_ZERO: "The position size rounds down to 0 with this quantity step. Increase risk or use a smaller step.",
-      RISK_MAX: "Risk per trade can be at most 100 %.", FEE_TOO_HIGH: "Fee is too high – enter it in percent (0.05 = 0.05 %).",
-      RISK_PER_UNIT: "Risk per unit is not positive – check the costs.", BREAK_EVEN_INVALID: "No valid break-even price (costs too high).",
-      INVALID: "Please enter valid positive numbers.",
-    },
-    warn: {
-      NO_QUANTITY_STEP: "No quantity step – size is not rounded to the exchange's lot size.",
-      FEES_NOT_INCLUDED: "Calculated without (complete) fees.", FEES_INCOMPLETE: "Fees incomplete – net PnL without missing fees.",
-      SLIPPAGE_NOT_INCLUDED: "Calculated without slippage.", FUNDING_NOT_INCLUDED: "Funding not included.",
-      FUNDING_ESTIMATED: "Funding is an estimate.", MARGIN_EXCEEDS_EQUITY: "Estimated margin is larger than your balance.",
-      HIGH_RISK_PERCENT: "Risk above 5 % per trade.", ESTIMATE_MARGIN: "Margin is estimated; on price gaps the loss can be larger.",
-      NO_POSITIVE_NET_RR: "After costs there is no profit at the take-profit.", ESTIMATE_COSTS: "Actual fees and funding can differ.",
-    },
-    disclaimer: "Calculation only. No signals, no auto-trading, no investment advice. Margin and costs are estimates; on price gaps the loss can be larger. Liquidation price is not included because it depends on each exchange's rules.",
-    builtBy: "Built by", custom: "Need a custom trading or data tool? Contact me via my profiles.",
-  },
-  de: {
-    heroTitle: "Jeden Futures-Trade passend zum Risiko planen",
-    heroText: "Positionsgröße, Risk/Reward, Gewinn/Verlust und Break-even für lineare USDT/USDC-Futures. Mit Gebühren und Slippage, exakte Dezimalrechnung, läuft komplett im Browser.",
-    chipFees: "Gebühren + Slippage", chipExact: "Exakte Dezimalzahlen", chipPrivate: "Kein Login, keine Datenübertragung",
-    tabPs: "Positionsgröße + R:R", tabPnl: "Gewinn/Verlust", tabBe: "Break-even",
-    equity: "Kapital (USDT)", risk: "Risiko pro Trade (%)", entry: "Entry-Preis", stop: "Stop-Loss-Preis",
-    tp: "Take-Profit-Preis", lev: "Hebel", step: "Mengenschritt", mult: "Contract Multiplier",
-    feeIn: "Gebühr Entry (%)", feeOut: "Gebühr Exit (%)", slip: "Slippage (Basispunkte)", qty: "Menge", exit: "Exit-Preis",
-    funding: "Funding bezahlt (USDT)", initRisk: "Ursprüngliches Risiko (USDT)", optional: "optional",
-    gMarket: "Börsen-Einstellungen", gCosts: "Kosten",
-    resQty: "Positionsgröße", resBudget: "Risikobudget", resNotional: "Positionswert", resMargin: "Margin (geschätzt)",
-    resStopDist: "Stop-Abstand", resGross: "Verlust am Stop (brutto)", resFees: "+ Gebühren", resSlip: "+ Slippage",
-    resNet: "= Verlust am Stop (netto)", ofBudget: "vom Budget", resProfit: "Gewinn am TP (netto)", rrGross: "R:R brutto",
-    rrNet: "R:R netto", noNetRR: "kein Gewinn nach Kosten", units: "Einheiten",
-    resPnl: "Netto-PnL", resGrossPnl: "Brutto-PnL", resFeesPnl: "Gebühren", resFunding: "Funding", resR: "Ergebnis in R",
-    resBe: "Break-even-Preis", resMove: "Nötige Bewegung",
-    fill: "Felder ausfüllen, um das Ergebnis zu sehen.",
-    errors: {
-      STOP_LONG: "Bei LONG muss der Stop-Loss UNTER dem Entry liegen.", STOP_SHORT: "Bei SHORT muss der Stop-Loss ÜBER dem Entry liegen.",
-      TP_LONG: "Bei LONG muss der Take-Profit ÜBER dem Entry liegen.", TP_SHORT: "Bei SHORT muss der Take-Profit UNTER dem Entry liegen.",
-      QTY_ZERO: "Mit diesem Mengenschritt wird die Positionsgröße auf 0 abgerundet. Risiko erhöhen oder kleineren Schritt nehmen.",
-      RISK_MAX: "Risiko pro Trade darf höchstens 100 % sein.", FEE_TOO_HIGH: "Gebühr zu hoch – in Prozent eingeben (0,05 = 0,05 %).",
-      RISK_PER_UNIT: "Risiko pro Einheit ist nicht positiv – Kosten prüfen.", BREAK_EVEN_INVALID: "Kein gültiger Break-even-Preis (Kosten zu hoch).",
-      INVALID: "Bitte gültige positive Zahlen eingeben.",
-    },
-    warn: {
-      NO_QUANTITY_STEP: "Kein Mengenschritt – Größe nicht auf die Lot-Größe der Börse gerundet.",
-      FEES_NOT_INCLUDED: "Ohne (vollständige) Gebühren gerechnet.", FEES_INCOMPLETE: "Gebühren unvollständig – Netto-PnL ohne fehlende Gebühren.",
-      SLIPPAGE_NOT_INCLUDED: "Ohne Slippage gerechnet.", FUNDING_NOT_INCLUDED: "Ohne Funding gerechnet.",
-      FUNDING_ESTIMATED: "Funding ist eine Schätzung.", MARGIN_EXCEEDS_EQUITY: "Geschätzte Margin ist größer als das Kapital.",
-      HIGH_RISK_PERCENT: "Risiko über 5 % pro Trade.", ESTIMATE_MARGIN: "Margin ist geschätzt; bei Kurslücken kann der Verlust größer sein.",
-      NO_POSITIVE_NET_RR: "Nach Kosten bleibt kein Gewinn am Take-Profit.", ESTIMATE_COSTS: "Tatsächliche Gebühren/Funding können abweichen.",
-    },
-    disclaimer: "Nur Berechnung. Keine Signale, kein Auto-Trading, keine Anlageberatung. Margin und Kosten sind Schätzungen; bei Kurslücken kann der Verlust größer sein. Der Liquidationspreis ist nicht enthalten, weil er von den Regeln der jeweiligen Börse abhängt.",
-    builtBy: "Entwickelt von", custom: "Eigenes Trading- oder Daten-Tool gewünscht? Schreib mir über meine Profile.",
-  },
-  tr: {
-    heroTitle: "Her vadeli işlemi riskinize göre boyutlandırın",
-    heroText: "Lineer USDT/USDC vadeli işlemler için pozisyon büyüklüğü, risk/ödül, kâr/zarar ve başabaş fiyatı. Komisyon ve kayma dahil, kesin ondalık hesaplama, tamamen tarayıcıda çalışır.",
-    chipFees: "Komisyon + kayma", chipExact: "Kesin ondalık", chipPrivate: "Giriş yok, veri gönderilmez",
-    tabPs: "Pozisyon + R:R", tabPnl: "Kâr/Zarar", tabBe: "Başabaş",
-    equity: "Bakiye (USDT)", risk: "İşlem başı risk (%)", entry: "Giriş fiyatı", stop: "Zarar durdur fiyatı",
-    tp: "Kâr al fiyatı", lev: "Kaldıraç", step: "Miktar adımı", mult: "Kontrat çarpanı",
-    feeIn: "Giriş komisyonu (%)", feeOut: "Çıkış komisyonu (%)", slip: "Kayma (baz puan)", qty: "Miktar", exit: "Çıkış fiyatı",
-    funding: "Ödenen funding (USDT)", initRisk: "Başlangıç riski (USDT)", optional: "isteğe bağlı",
-    gMarket: "Borsa ayarları", gCosts: "Maliyetler",
-    resQty: "Pozisyon büyüklüğü", resBudget: "Risk bütçesi", resNotional: "Pozisyon değeri", resMargin: "Teminat (tahmini)",
-    resStopDist: "Stop mesafesi", resGross: "Stopta zarar (brüt)", resFees: "+ Komisyon", resSlip: "+ Kayma",
-    resNet: "= Stopta zarar (net)", ofBudget: "bütçenin", resProfit: "TP'de kâr (net)", rrGross: "R:R brüt",
-    rrNet: "R:R net", noNetRR: "maliyetlerden sonra kâr yok", units: "birim",
-    resPnl: "Net kâr/zarar", resGrossPnl: "Brüt kâr/zarar", resFeesPnl: "Komisyon", resFunding: "Funding", resR: "R cinsinden sonuç",
-    resBe: "Başabaş fiyatı", resMove: "Gereken hareket",
-    fill: "Sonucu görmek için alanları doldurun.",
-    errors: {
-      STOP_LONG: "LONG'da zarar durdur girişin ALTINDA olmalı.", STOP_SHORT: "SHORT'ta zarar durdur girişin ÜSTÜNDE olmalı.",
-      TP_LONG: "LONG'da kâr al girişin ÜSTÜNDE olmalı.", TP_SHORT: "SHORT'ta kâr al girişin ALTINDA olmalı.",
-      QTY_ZERO: "Bu miktar adımıyla pozisyon 0'a yuvarlanıyor. Riski artırın veya daha küçük adım kullanın.",
-      RISK_MAX: "İşlem başı risk en fazla %100 olabilir.", FEE_TOO_HIGH: "Komisyon çok yüksek – yüzde olarak girin (0,05 = %0,05).",
-      RISK_PER_UNIT: "Birim başı risk pozitif değil – maliyetleri kontrol edin.", BREAK_EVEN_INVALID: "Geçerli başabaş fiyatı yok (maliyetler çok yüksek).",
-      INVALID: "Lütfen geçerli pozitif sayılar girin.",
-    },
-    warn: {
-      NO_QUANTITY_STEP: "Miktar adımı yok – büyüklük borsanın lot adımına yuvarlanmadı.",
-      FEES_NOT_INCLUDED: "Komisyon (tam) dahil edilmeden hesaplandı.", FEES_INCOMPLETE: "Komisyon eksik – net sonuç eksik komisyon olmadan.",
-      SLIPPAGE_NOT_INCLUDED: "Kayma dahil edilmeden hesaplandı.", FUNDING_NOT_INCLUDED: "Funding dahil değil.",
-      FUNDING_ESTIMATED: "Funding bir tahmindir.", MARGIN_EXCEEDS_EQUITY: "Tahmini teminat bakiyeden büyük.",
-      HIGH_RISK_PERCENT: "İşlem başı risk %5'in üzerinde.", ESTIMATE_MARGIN: "Teminat tahminidir; fiyat boşluklarında zarar daha büyük olabilir.",
-      NO_POSITIVE_NET_RR: "Maliyetlerden sonra kâr al seviyesinde kâr kalmıyor.", ESTIMATE_COSTS: "Gerçek komisyon/funding farklı olabilir.",
-    },
-    disclaimer: "Sadece hesaplama. Sinyal yok, otomatik işlem yok, yatırım tavsiyesi değildir. Teminat ve maliyetler tahminidir; fiyat boşluklarında zarar daha büyük olabilir. Tasfiye fiyatı her borsanın kurallarına bağlı olduğu için dahil değildir.",
-    builtBy: "Geliştiren", custom: "Size özel bir trading veya veri aracı mı lazım? Profillerimden bana ulaşın.",
-  },
-};
-
-/* field definitions per tab: [key, i18n label, default, optional?] ; strings "#group" insert a divider */
-const FIELDS = {
-  ps: [["equity","equity","1000"],["risk","risk","1"],["entry","entry","100"],["stop","stop","95"],
-       ["tp","tp","110",1],["lev","lev","10",1],"#gMarket",["step","step","0.001",1],["mult","mult","1",1],
-       "#gCosts",["feeIn","feeIn","0.05",1],["feeOut","feeOut","0.05",1],["slip","slip","5",1]],
-  pnl: [["qty","qty","1.5"],["entry","entry","100"],["exit","exit","110"],["mult","mult","1",1],
-        "#gCosts",["feeIn","feeIn","0.05",1],["feeOut","feeOut","0.05",1],["funding","funding","0",1],["initRisk","initRisk","10",1]],
-  be: [["entry","entry","100"],"#gCosts",["feeIn","feeIn","0.05",1],["feeOut","feeOut","0.05",1]],
-};
-
-let lang = "en", tab = "ps", side = "LONG";
-const values = { ps: {}, pnl: {}, be: {} };
-try { lang = localStorage.getItem("tc_lang") || (navigator.language || "en").slice(0, 2); } catch (e) {}
-if (!T[lang]) lang = "en";
-
-const $ = s => document.querySelector(s);
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const t = k => T[lang][k] ?? k;
-
-function fmt(d, places) {                       // locale formatting of a Dec
-  let s = d.toFixed(places);
-  let neg = s.startsWith("-"); if (neg) s = s.slice(1);
-  let [i, f] = s.split(".");
-  const th = lang === "en" ? "," : ".", dp = lang === "en" ? "." : ",";
-  i = i.replace(/\B(?=(\d{3})+(?!\d))/g, th);
-  return (neg ? "−" : "") + i + (f ? dp + f : "");
-}
-function fmtQty(d) {                            // full precision, trimmed
-  let s = d.toPlain(); const [i, f] = s.split(".");
-  if (!f) return fmt(d, 0);
-  return fmt(d, Math.min(f.length, 8));
-}
-const pctToRate = v => (v === null ? null : D(v).div("100").toPlain());
-
-function renderFields() {
-  const box = $("#fields");
-  box.innerHTML = FIELDS[tab].map(f => {
-    if (typeof f === "string") return `<div class="group">${esc(t(f.slice(1)))}</div>`;
-    const [key, label, def, opt] = f;
-    const sideDef = { stop: ["95", "105"], tp: ["110", "90"], exit: ["110", "90"] }[key];
-    const v = values[tab][key] ?? (sideDef ? sideDef[side === "LONG" ? 0 : 1] : def);
-    values[tab][key] = v;
-    return `<div class="f" data-key="${key}"><label for="i_${key}">${esc(t(label))}${opt ? ` <small>· ${esc(t("optional"))}</small>` : ""}</label>
-      <input id="i_${key}" inputmode="decimal" value="${esc(v)}"></div>`;
-  }).join("");
-  box.querySelectorAll("input").forEach(inp => inp.addEventListener("input", e => {
-    values[tab][e.target.closest(".f").dataset.key] = e.target.value; compute();
-  }));
-}
-
-function val(key, required) {
-  const raw = (values[tab][key] ?? "").trim();
-  const el = document.querySelector(`.f[data-key="${key}"]`);
-  if (raw === "") { if (required) { el && el.classList.add("bad"); throw new CalcError("VALIDATION_ERROR", "INVALID"); } return null; }
-  try { D(raw); el && el.classList.remove("bad"); return raw; }
-  catch (e) { el && el.classList.add("bad"); throw new CalcError("VALIDATION_ERROR", "INVALID"); }
-}
-
-const row = (a, b, cls = "", note = "") => `<div class="row ${cls}"><span>${esc(a)}</span><span class="num">${esc(b)}${note ? `<small>${esc(note)}</small>` : ""}</span></div>`;
-const warnList = ws => ws.length ? `<ul class="warn">${[...new Set(ws)].map(w => `<li>${esc(T[lang].warn[w] || w)}</li>`).join("")}</ul>` : "";
-
-function compute() {
-  const out = $("#out");
-  document.querySelectorAll(".f").forEach(el => el.classList.remove("bad"));
-  try {
-    if (tab === "ps") {
-      const costs = { entryFee: pctToRate(val("feeIn")), exitFee: pctToRate(val("feeOut")), slippageBps: val("slip"), funding: null };
-      const common = { side, entry: val("entry", 1), stop: val("stop", 1), multiplier: val("mult") || "1" };
-      const r = positionSize({ ...common, equity: val("equity", 1), riskPercent: val("risk", 1), qtyStep: val("step"), leverage: val("lev"), costs });
-      let html = `<div class="label">${esc(t("resQty"))}</div>
-        <div class="big num">${esc(fmtQty(r.quantity))} <span style="font-size:.45em;color:var(--muted)">${esc(t("units"))}</span></div>
-        <div class="sub">${esc(t("resNotional"))} <span class="num">${esc(fmt(r.notional, 2))} USDT</span>${r.margin ? ` · ${esc(t("resMargin"))} <span class="num">${esc(fmt(r.margin, 2))} USDT</span>` : ""}</div>
-        <div class="rows">` +
-        row(t("resBudget"), fmt(r.riskBudget, 2) + " USDT") +
-        row(t("resStopDist"), `${fmt(r.stopDistance, 4)} (${fmt(r.stopDistancePercent, 2)} %)`) +
-        row(t("resGross"), fmt(r.grossLoss, 4) + " USDT") +
-        row(t("resFees"), fmt(r.fees, 4) + " USDT") +
-        row(t("resSlip"), fmt(r.slippage, 4) + " USDT") +
-        row(t("resNet"), `${fmt(r.netRisk, 4)} USDT`, "total", `${fmt(r.budgetUsedPercent, 1)} % ${t("ofBudget")}`);
-      let warnings = r.warnings;
-      const tp = val("tp");
-      if (tp) {
-        const rr = riskReward({ ...common, takeProfit: tp, costs });
-        html += row(t("resProfit"), fmt(rr.netRewardPU.mul(r.quantity), 4) + " USDT") +
-                row(t("rrGross"), "1 : " + fmt(rr.grossRR, 2)) +
-                row(t("rrNet"), rr.netRR ? "1 : " + fmt(rr.netRR, 2) : t("noNetRR"), "total");
-        warnings = warnings.concat(rr.warnings);
+  let fmt2 = function(d, places) {
+    let s = d.toFixed(places);
+    let neg = s.startsWith("-");
+    if (neg) s = s.slice(1);
+    let [i, f] = s.split(".");
+    const th = lang === "en" ? "," : ".", dp = lang === "en" ? "." : ",";
+    i = i.replace(/\B(?=(\d{3})+(?!\d))/g, th);
+    return (neg ? "\u2212" : "") + i + (f ? dp + f : "");
+  }, fmtQty2 = function(d) {
+    let s = d.toPlain();
+    const [i, f] = s.split(".");
+    if (!f) return fmt2(d, 0);
+    return fmt2(d, Math.min(f.length, 8));
+  }, renderFields2 = function() {
+    const box = $("#fields");
+    box.innerHTML = FIELDS[tab].map((f) => {
+      var _a;
+      if (typeof f === "string") return '<div class="group">'.concat(esc(t(f.slice(1))), "</div>");
+      const [key, label, def, opt2] = f;
+      const sideDef = { stop: ["95", "105"], tp: ["110", "90"], exit: ["110", "90"] }[key];
+      const v = (_a = values[tab][key]) != null ? _a : sideDef ? sideDef[side === "LONG" ? 0 : 1] : def;
+      values[tab][key] = v;
+      return '<div class="f" data-key="'.concat(key, '"><label for="i_').concat(key, '">').concat(esc(t(label))).concat(opt2 ? " <small>\xB7 ".concat(esc(t("optional")), "</small>") : "", '</label>\n      <input id="i_').concat(key, '" inputmode="decimal" value="').concat(esc(v), '"></div>');
+    }).join("");
+    box.querySelectorAll("input").forEach((inp) => inp.addEventListener("input", (e) => {
+      values[tab][e.target.closest(".f").dataset.key] = e.target.value;
+      compute2();
+    }));
+  }, val2 = function(key, required) {
+    var _a;
+    const raw = ((_a = values[tab][key]) != null ? _a : "").trim();
+    const el = document.querySelector('.f[data-key="'.concat(key, '"]'));
+    if (raw === "") {
+      if (required) {
+        el && el.classList.add("bad");
+        throw new CalcError("VALIDATION_ERROR", "INVALID");
       }
-      out.innerHTML = html + "</div>" + warnList(warnings);
-    } else if (tab === "pnl") {
-      const r = tradePnl({ side, quantity: val("qty", 1), entry: val("entry", 1), exit: val("exit", 1), multiplier: val("mult") || "1",
-        entryFee: pctToRate(val("feeIn")), exitFee: pctToRate(val("feeOut")), funding: val("funding") || "0", initialRisk: val("initRisk") });
-      const cls = r.net.gt("0") ? "pos" : r.net.lt("0") ? "neg" : "";
-      out.innerHTML = `<div class="label">${esc(t("resPnl"))}</div>
-        <div class="big num ${cls}">${esc(fmt(r.net, 4))} <span style="font-size:.45em">USDT</span></div>
-        <div class="sub">${r.r ? esc(t("resR")) + ` <span class="num">${esc(fmt(r.r, 2))} R</span>` : "&nbsp;"}</div><div class="rows">` +
-        row(t("resGrossPnl"), fmt(r.gross, 4) + " USDT") +
-        row(t("resFeesPnl"), r.fees ? fmt(r.fees, 4) + " USDT" : "–") +
-        row(t("resFunding"), fmt(r.funding, 4) + " USDT") +
-        row(t("resPnl"), fmt(r.net, 4) + " USDT", "total") + "</div>" + warnList(r.warnings);
-    } else {
-      const r = breakEven({ side, entry: val("entry", 1), entryFee: pctToRate(val("feeIn")), exitFee: pctToRate(val("feeOut")) });
-      out.innerHTML = `<div class="label">${esc(t("resBe"))}</div>
-        <div class="big num">${esc(fmt(r.price, 6))}</div>
-        <div class="sub">${esc(t("resMove"))} <span class="num">${esc(fmt(r.movePercent, 3))} %</span></div>` + warnList(r.warnings);
+      return null;
     }
+    try {
+      D(raw);
+      el && el.classList.remove("bad");
+      return raw;
+    } catch (e) {
+      el && el.classList.add("bad");
+      throw new CalcError("VALIDATION_ERROR", "INVALID");
+    }
+  }, compute2 = function() {
+    const out = $("#out");
+    document.querySelectorAll(".f").forEach((el) => el.classList.remove("bad"));
+    try {
+      if (tab === "ps") {
+        const costs = { entryFee: pctToRate(val2("feeIn")), exitFee: pctToRate(val2("feeOut")), slippageBps: val2("slip"), funding: null };
+        const common = { side, entry: val2("entry", 1), stop: val2("stop", 1), multiplier: val2("mult") || "1" };
+        const r = positionSize(__spreadProps(__spreadValues({}, common), { equity: val2("equity", 1), riskPercent: val2("risk", 1), qtyStep: val2("step"), leverage: val2("lev"), costs }));
+        let html = '<div class="label">'.concat(esc(t("resQty")), '</div>\n        <div class="big num">').concat(esc(fmtQty2(r.quantity)), ' <span style="font-size:.45em;color:var(--muted)">').concat(esc(t("units")), '</span></div>\n        <div class="sub">').concat(esc(t("resNotional")), ' <span class="num">').concat(esc(fmt2(r.notional, 2)), " USDT</span>").concat(r.margin ? " \xB7 ".concat(esc(t("resMargin")), ' <span class="num">').concat(esc(fmt2(r.margin, 2)), " USDT</span>") : "", '</div>\n        <div class="rows">') + row(t("resBudget"), fmt2(r.riskBudget, 2) + " USDT") + row(t("resStopDist"), "".concat(fmt2(r.stopDistance, 4), " (").concat(fmt2(r.stopDistancePercent, 2), " %)")) + row(t("resGross"), fmt2(r.grossLoss, 4) + " USDT") + row(t("resFees"), fmt2(r.fees, 4) + " USDT") + row(t("resSlip"), fmt2(r.slippage, 4) + " USDT") + row(t("resNet"), "".concat(fmt2(r.netRisk, 4), " USDT"), "total", "".concat(fmt2(r.budgetUsedPercent, 1), " % ").concat(t("ofBudget")));
+        let warnings = r.warnings;
+        const tp = val2("tp");
+        if (tp) {
+          const rr = riskReward(__spreadProps(__spreadValues({}, common), { takeProfit: tp, costs }));
+          html += row(t("resProfit"), fmt2(rr.netRewardPU.mul(r.quantity), 4) + " USDT") + row(t("rrGross"), "1 : " + fmt2(rr.grossRR, 2)) + row(t("rrNet"), rr.netRR ? "1 : " + fmt2(rr.netRR, 2) : t("noNetRR"), "total");
+          warnings = warnings.concat(rr.warnings);
+        }
+        out.innerHTML = html + "</div>" + warnList(warnings);
+      } else if (tab === "pnl") {
+        const r = tradePnl({
+          side,
+          quantity: val2("qty", 1),
+          entry: val2("entry", 1),
+          exit: val2("exit", 1),
+          multiplier: val2("mult") || "1",
+          entryFee: pctToRate(val2("feeIn")),
+          exitFee: pctToRate(val2("feeOut")),
+          funding: val2("funding") || "0",
+          initialRisk: val2("initRisk")
+        });
+        const cls = r.net.gt("0") ? "pos" : r.net.lt("0") ? "neg" : "";
+        out.innerHTML = '<div class="label">'.concat(esc(t("resPnl")), '</div>\n        <div class="big num ').concat(cls, '">').concat(esc(fmt2(r.net, 4)), ' <span style="font-size:.45em">USDT</span></div>\n        <div class="sub">').concat(r.r ? esc(t("resR")) + ' <span class="num">'.concat(esc(fmt2(r.r, 2)), " R</span>") : "&nbsp;", '</div><div class="rows">') + row(t("resGrossPnl"), fmt2(r.gross, 4) + " USDT") + row(t("resFeesPnl"), r.fees ? fmt2(r.fees, 4) + " USDT" : "\u2013") + row(t("resFunding"), fmt2(r.funding, 4) + " USDT") + row(t("resPnl"), fmt2(r.net, 4) + " USDT", "total") + "</div>" + warnList(r.warnings);
+      } else {
+        const r = breakEven({ side, entry: val2("entry", 1), entryFee: pctToRate(val2("feeIn")), exitFee: pctToRate(val2("feeOut")) });
+        out.innerHTML = '<div class="label">'.concat(esc(t("resBe")), '</div>\n        <div class="big num">').concat(esc(fmt2(r.price, 6)), '</div>\n        <div class="sub">').concat(esc(t("resMove")), ' <span class="num">').concat(esc(fmt2(r.movePercent, 3)), " %</span></div>") + warnList(r.warnings);
+      }
+    } catch (e) {
+      const msg = e instanceof CalcError ? T[lang].errors[e.message] || T[lang].errors.INVALID : T[lang].errors.INVALID;
+      out.innerHTML = '<div class="err">'.concat(esc(msg), "</div>");
+    }
+  }, applyLang2 = function() {
+    document.documentElement.lang = lang;
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      el.textContent = t(el.dataset.i18n);
+    });
+    document.querySelectorAll(".lang button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.lang === lang));
+    renderFields2();
+    compute2();
+  };
+  var fmt = fmt2, fmtQty = fmtQty2, renderFields = renderFields2, val = val2, compute = compute2, applyLang = applyLang2;
+  const T = {
+    en: {
+      oldBrowser: "Your browser is too old for exact calculations. Please update your phone (iPhone: iOS 14 or newer) or open this page in Chrome.",
+      heroTitle: "Size every futures trade to your risk",
+      heroText: "Position size, risk/reward, PnL and break-even for linear USDT/USDC futures. Fees and slippage included, exact decimal math, runs fully in your browser.",
+      chipFees: "Fees + slippage",
+      chipExact: "Exact decimals",
+      chipPrivate: "No login, no data sent",
+      tabPs: "Position size + R:R",
+      tabPnl: "Trade PnL",
+      tabBe: "Break-even",
+      equity: "Account balance (USDT)",
+      risk: "Risk per trade (%)",
+      entry: "Entry price",
+      stop: "Stop-loss price",
+      tp: "Take-profit price",
+      lev: "Leverage",
+      step: "Quantity step",
+      mult: "Contract multiplier",
+      feeIn: "Entry fee (%)",
+      feeOut: "Exit fee (%)",
+      slip: "Slippage (bps)",
+      qty: "Quantity",
+      exit: "Exit price",
+      funding: "Funding paid (USDT)",
+      initRisk: "Initial risk (USDT)",
+      optional: "optional",
+      gMarket: "Exchange settings",
+      gCosts: "Costs",
+      resQty: "Position size",
+      resBudget: "Risk budget",
+      resNotional: "Position value",
+      resMargin: "Margin (estimated)",
+      resStopDist: "Stop distance",
+      resGross: "Loss at stop (gross)",
+      resFees: "+ Fees",
+      resSlip: "+ Slippage",
+      resNet: "= Loss at stop (net)",
+      ofBudget: "of budget",
+      resProfit: "Profit at TP (net)",
+      rrGross: "R:R gross",
+      rrNet: "R:R net",
+      noNetRR: "no profit after costs",
+      units: "units",
+      resPnl: "Net PnL",
+      resGrossPnl: "Gross PnL",
+      resFeesPnl: "Fees",
+      resFunding: "Funding",
+      resR: "Result in R",
+      resBe: "Break-even price",
+      resMove: "Required move",
+      fill: "Fill in the fields to see the result.",
+      errors: {
+        STOP_LONG: "For LONG the stop-loss must be BELOW the entry.",
+        STOP_SHORT: "For SHORT the stop-loss must be ABOVE the entry.",
+        TP_LONG: "For LONG the take-profit must be ABOVE the entry.",
+        TP_SHORT: "For SHORT the take-profit must be BELOW the entry.",
+        QTY_ZERO: "The position size rounds down to 0 with this quantity step. Increase risk or use a smaller step.",
+        RISK_MAX: "Risk per trade can be at most 100 %.",
+        FEE_TOO_HIGH: "Fee is too high \u2013 enter it in percent (0.05 = 0.05 %).",
+        RISK_PER_UNIT: "Risk per unit is not positive \u2013 check the costs.",
+        BREAK_EVEN_INVALID: "No valid break-even price (costs too high).",
+        INVALID: "Please enter valid positive numbers."
+      },
+      warn: {
+        NO_QUANTITY_STEP: "No quantity step \u2013 size is not rounded to the exchange's lot size.",
+        FEES_NOT_INCLUDED: "Calculated without (complete) fees.",
+        FEES_INCOMPLETE: "Fees incomplete \u2013 net PnL without missing fees.",
+        SLIPPAGE_NOT_INCLUDED: "Calculated without slippage.",
+        FUNDING_NOT_INCLUDED: "Funding not included.",
+        FUNDING_ESTIMATED: "Funding is an estimate.",
+        MARGIN_EXCEEDS_EQUITY: "Estimated margin is larger than your balance.",
+        HIGH_RISK_PERCENT: "Risk above 5 % per trade.",
+        ESTIMATE_MARGIN: "Margin is estimated; on price gaps the loss can be larger.",
+        NO_POSITIVE_NET_RR: "After costs there is no profit at the take-profit.",
+        ESTIMATE_COSTS: "Actual fees and funding can differ."
+      },
+      disclaimer: "Calculation only. No signals, no auto-trading, no investment advice. Margin and costs are estimates; on price gaps the loss can be larger. Liquidation price is not included because it depends on each exchange's rules.",
+      builtBy: "Built by",
+      custom: "Need a custom trading or data tool? Contact me via my profiles."
+    },
+    de: {
+      oldBrowser: "Dein Browser ist zu alt f\xFCr exakte Berechnungen. Bitte aktualisiere dein Handy (iPhone: iOS 14 oder neuer) oder \xF6ffne die Seite in Chrome.",
+      heroTitle: "Jeden Futures-Trade passend zum Risiko planen",
+      heroText: "Positionsgr\xF6\xDFe, Risk/Reward, Gewinn/Verlust und Break-even f\xFCr lineare USDT/USDC-Futures. Mit Geb\xFChren und Slippage, exakte Dezimalrechnung, l\xE4uft komplett im Browser.",
+      chipFees: "Geb\xFChren + Slippage",
+      chipExact: "Exakte Dezimalzahlen",
+      chipPrivate: "Kein Login, keine Daten\xFCbertragung",
+      tabPs: "Positionsgr\xF6\xDFe + R:R",
+      tabPnl: "Gewinn/Verlust",
+      tabBe: "Break-even",
+      equity: "Kapital (USDT)",
+      risk: "Risiko pro Trade (%)",
+      entry: "Entry-Preis",
+      stop: "Stop-Loss-Preis",
+      tp: "Take-Profit-Preis",
+      lev: "Hebel",
+      step: "Mengenschritt",
+      mult: "Contract Multiplier",
+      feeIn: "Geb\xFChr Entry (%)",
+      feeOut: "Geb\xFChr Exit (%)",
+      slip: "Slippage (Basispunkte)",
+      qty: "Menge",
+      exit: "Exit-Preis",
+      funding: "Funding bezahlt (USDT)",
+      initRisk: "Urspr\xFCngliches Risiko (USDT)",
+      optional: "optional",
+      gMarket: "B\xF6rsen-Einstellungen",
+      gCosts: "Kosten",
+      resQty: "Positionsgr\xF6\xDFe",
+      resBudget: "Risikobudget",
+      resNotional: "Positionswert",
+      resMargin: "Margin (gesch\xE4tzt)",
+      resStopDist: "Stop-Abstand",
+      resGross: "Verlust am Stop (brutto)",
+      resFees: "+ Geb\xFChren",
+      resSlip: "+ Slippage",
+      resNet: "= Verlust am Stop (netto)",
+      ofBudget: "vom Budget",
+      resProfit: "Gewinn am TP (netto)",
+      rrGross: "R:R brutto",
+      rrNet: "R:R netto",
+      noNetRR: "kein Gewinn nach Kosten",
+      units: "Einheiten",
+      resPnl: "Netto-PnL",
+      resGrossPnl: "Brutto-PnL",
+      resFeesPnl: "Geb\xFChren",
+      resFunding: "Funding",
+      resR: "Ergebnis in R",
+      resBe: "Break-even-Preis",
+      resMove: "N\xF6tige Bewegung",
+      fill: "Felder ausf\xFCllen, um das Ergebnis zu sehen.",
+      errors: {
+        STOP_LONG: "Bei LONG muss der Stop-Loss UNTER dem Entry liegen.",
+        STOP_SHORT: "Bei SHORT muss der Stop-Loss \xDCBER dem Entry liegen.",
+        TP_LONG: "Bei LONG muss der Take-Profit \xDCBER dem Entry liegen.",
+        TP_SHORT: "Bei SHORT muss der Take-Profit UNTER dem Entry liegen.",
+        QTY_ZERO: "Mit diesem Mengenschritt wird die Positionsgr\xF6\xDFe auf 0 abgerundet. Risiko erh\xF6hen oder kleineren Schritt nehmen.",
+        RISK_MAX: "Risiko pro Trade darf h\xF6chstens 100 % sein.",
+        FEE_TOO_HIGH: "Geb\xFChr zu hoch \u2013 in Prozent eingeben (0,05 = 0,05 %).",
+        RISK_PER_UNIT: "Risiko pro Einheit ist nicht positiv \u2013 Kosten pr\xFCfen.",
+        BREAK_EVEN_INVALID: "Kein g\xFCltiger Break-even-Preis (Kosten zu hoch).",
+        INVALID: "Bitte g\xFCltige positive Zahlen eingeben."
+      },
+      warn: {
+        NO_QUANTITY_STEP: "Kein Mengenschritt \u2013 Gr\xF6\xDFe nicht auf die Lot-Gr\xF6\xDFe der B\xF6rse gerundet.",
+        FEES_NOT_INCLUDED: "Ohne (vollst\xE4ndige) Geb\xFChren gerechnet.",
+        FEES_INCOMPLETE: "Geb\xFChren unvollst\xE4ndig \u2013 Netto-PnL ohne fehlende Geb\xFChren.",
+        SLIPPAGE_NOT_INCLUDED: "Ohne Slippage gerechnet.",
+        FUNDING_NOT_INCLUDED: "Ohne Funding gerechnet.",
+        FUNDING_ESTIMATED: "Funding ist eine Sch\xE4tzung.",
+        MARGIN_EXCEEDS_EQUITY: "Gesch\xE4tzte Margin ist gr\xF6\xDFer als das Kapital.",
+        HIGH_RISK_PERCENT: "Risiko \xFCber 5 % pro Trade.",
+        ESTIMATE_MARGIN: "Margin ist gesch\xE4tzt; bei Kursl\xFCcken kann der Verlust gr\xF6\xDFer sein.",
+        NO_POSITIVE_NET_RR: "Nach Kosten bleibt kein Gewinn am Take-Profit.",
+        ESTIMATE_COSTS: "Tats\xE4chliche Geb\xFChren/Funding k\xF6nnen abweichen."
+      },
+      disclaimer: "Nur Berechnung. Keine Signale, kein Auto-Trading, keine Anlageberatung. Margin und Kosten sind Sch\xE4tzungen; bei Kursl\xFCcken kann der Verlust gr\xF6\xDFer sein. Der Liquidationspreis ist nicht enthalten, weil er von den Regeln der jeweiligen B\xF6rse abh\xE4ngt.",
+      builtBy: "Entwickelt von",
+      custom: "Eigenes Trading- oder Daten-Tool gew\xFCnscht? Schreib mir \xFCber meine Profile."
+    },
+    tr: {
+      oldBrowser: "Taray\u0131c\u0131n\u0131z kesin hesaplamalar i\xE7in \xE7ok eski. L\xFCtfen telefonunuzu g\xFCncelleyin (iPhone: iOS 14 veya \xFCst\xFC) ya da sayfay\u0131 Chrome'da a\xE7\u0131n.",
+      heroTitle: "Her vadeli i\u015Flemi riskinize g\xF6re boyutland\u0131r\u0131n",
+      heroText: "Lineer USDT/USDC vadeli i\u015Flemler i\xE7in pozisyon b\xFCy\xFCkl\xFC\u011F\xFC, risk/\xF6d\xFCl, k\xE2r/zarar ve ba\u015Faba\u015F fiyat\u0131. Komisyon ve kayma dahil, kesin ondal\u0131k hesaplama, tamamen taray\u0131c\u0131da \xE7al\u0131\u015F\u0131r.",
+      chipFees: "Komisyon + kayma",
+      chipExact: "Kesin ondal\u0131k",
+      chipPrivate: "Giri\u015F yok, veri g\xF6nderilmez",
+      tabPs: "Pozisyon + R:R",
+      tabPnl: "K\xE2r/Zarar",
+      tabBe: "Ba\u015Faba\u015F",
+      equity: "Bakiye (USDT)",
+      risk: "\u0130\u015Flem ba\u015F\u0131 risk (%)",
+      entry: "Giri\u015F fiyat\u0131",
+      stop: "Zarar durdur fiyat\u0131",
+      tp: "K\xE2r al fiyat\u0131",
+      lev: "Kald\u0131ra\xE7",
+      step: "Miktar ad\u0131m\u0131",
+      mult: "Kontrat \xE7arpan\u0131",
+      feeIn: "Giri\u015F komisyonu (%)",
+      feeOut: "\xC7\u0131k\u0131\u015F komisyonu (%)",
+      slip: "Kayma (baz puan)",
+      qty: "Miktar",
+      exit: "\xC7\u0131k\u0131\u015F fiyat\u0131",
+      funding: "\xD6denen funding (USDT)",
+      initRisk: "Ba\u015Flang\u0131\xE7 riski (USDT)",
+      optional: "iste\u011Fe ba\u011Fl\u0131",
+      gMarket: "Borsa ayarlar\u0131",
+      gCosts: "Maliyetler",
+      resQty: "Pozisyon b\xFCy\xFCkl\xFC\u011F\xFC",
+      resBudget: "Risk b\xFCt\xE7esi",
+      resNotional: "Pozisyon de\u011Feri",
+      resMargin: "Teminat (tahmini)",
+      resStopDist: "Stop mesafesi",
+      resGross: "Stopta zarar (br\xFCt)",
+      resFees: "+ Komisyon",
+      resSlip: "+ Kayma",
+      resNet: "= Stopta zarar (net)",
+      ofBudget: "b\xFCt\xE7enin",
+      resProfit: "TP'de k\xE2r (net)",
+      rrGross: "R:R br\xFCt",
+      rrNet: "R:R net",
+      noNetRR: "maliyetlerden sonra k\xE2r yok",
+      units: "birim",
+      resPnl: "Net k\xE2r/zarar",
+      resGrossPnl: "Br\xFCt k\xE2r/zarar",
+      resFeesPnl: "Komisyon",
+      resFunding: "Funding",
+      resR: "R cinsinden sonu\xE7",
+      resBe: "Ba\u015Faba\u015F fiyat\u0131",
+      resMove: "Gereken hareket",
+      fill: "Sonucu g\xF6rmek i\xE7in alanlar\u0131 doldurun.",
+      errors: {
+        STOP_LONG: "LONG'da zarar durdur giri\u015Fin ALTINDA olmal\u0131.",
+        STOP_SHORT: "SHORT'ta zarar durdur giri\u015Fin \xDCST\xDCNDE olmal\u0131.",
+        TP_LONG: "LONG'da k\xE2r al giri\u015Fin \xDCST\xDCNDE olmal\u0131.",
+        TP_SHORT: "SHORT'ta k\xE2r al giri\u015Fin ALTINDA olmal\u0131.",
+        QTY_ZERO: "Bu miktar ad\u0131m\u0131yla pozisyon 0'a yuvarlan\u0131yor. Riski art\u0131r\u0131n veya daha k\xFC\xE7\xFCk ad\u0131m kullan\u0131n.",
+        RISK_MAX: "\u0130\u015Flem ba\u015F\u0131 risk en fazla %100 olabilir.",
+        FEE_TOO_HIGH: "Komisyon \xE7ok y\xFCksek \u2013 y\xFCzde olarak girin (0,05 = %0,05).",
+        RISK_PER_UNIT: "Birim ba\u015F\u0131 risk pozitif de\u011Fil \u2013 maliyetleri kontrol edin.",
+        BREAK_EVEN_INVALID: "Ge\xE7erli ba\u015Faba\u015F fiyat\u0131 yok (maliyetler \xE7ok y\xFCksek).",
+        INVALID: "L\xFCtfen ge\xE7erli pozitif say\u0131lar girin."
+      },
+      warn: {
+        NO_QUANTITY_STEP: "Miktar ad\u0131m\u0131 yok \u2013 b\xFCy\xFCkl\xFCk borsan\u0131n lot ad\u0131m\u0131na yuvarlanmad\u0131.",
+        FEES_NOT_INCLUDED: "Komisyon (tam) dahil edilmeden hesapland\u0131.",
+        FEES_INCOMPLETE: "Komisyon eksik \u2013 net sonu\xE7 eksik komisyon olmadan.",
+        SLIPPAGE_NOT_INCLUDED: "Kayma dahil edilmeden hesapland\u0131.",
+        FUNDING_NOT_INCLUDED: "Funding dahil de\u011Fil.",
+        FUNDING_ESTIMATED: "Funding bir tahmindir.",
+        MARGIN_EXCEEDS_EQUITY: "Tahmini teminat bakiyeden b\xFCy\xFCk.",
+        HIGH_RISK_PERCENT: "\u0130\u015Flem ba\u015F\u0131 risk %5'in \xFCzerinde.",
+        ESTIMATE_MARGIN: "Teminat tahminidir; fiyat bo\u015Fluklar\u0131nda zarar daha b\xFCy\xFCk olabilir.",
+        NO_POSITIVE_NET_RR: "Maliyetlerden sonra k\xE2r al seviyesinde k\xE2r kalm\u0131yor.",
+        ESTIMATE_COSTS: "Ger\xE7ek komisyon/funding farkl\u0131 olabilir."
+      },
+      disclaimer: "Sadece hesaplama. Sinyal yok, otomatik i\u015Flem yok, yat\u0131r\u0131m tavsiyesi de\u011Fildir. Teminat ve maliyetler tahminidir; fiyat bo\u015Fluklar\u0131nda zarar daha b\xFCy\xFCk olabilir. Tasfiye fiyat\u0131 her borsan\u0131n kurallar\u0131na ba\u011Fl\u0131 oldu\u011Fu i\xE7in dahil de\u011Fildir.",
+      builtBy: "Geli\u015Ftiren",
+      custom: "Size \xF6zel bir trading veya veri arac\u0131 m\u0131 laz\u0131m? Profillerimden bana ula\u015F\u0131n."
+    }
+  };
+  const FIELDS = {
+    ps: [
+      ["equity", "equity", "1000"],
+      ["risk", "risk", "1"],
+      ["entry", "entry", "100"],
+      ["stop", "stop", "95"],
+      ["tp", "tp", "110", 1],
+      ["lev", "lev", "10", 1],
+      "#gMarket",
+      ["step", "step", "0.001", 1],
+      ["mult", "mult", "1", 1],
+      "#gCosts",
+      ["feeIn", "feeIn", "0.05", 1],
+      ["feeOut", "feeOut", "0.05", 1],
+      ["slip", "slip", "5", 1]
+    ],
+    pnl: [
+      ["qty", "qty", "1.5"],
+      ["entry", "entry", "100"],
+      ["exit", "exit", "110"],
+      ["mult", "mult", "1", 1],
+      "#gCosts",
+      ["feeIn", "feeIn", "0.05", 1],
+      ["feeOut", "feeOut", "0.05", 1],
+      ["funding", "funding", "0", 1],
+      ["initRisk", "initRisk", "10", 1]
+    ],
+    be: [["entry", "entry", "100"], "#gCosts", ["feeIn", "feeIn", "0.05", 1], ["feeOut", "feeOut", "0.05", 1]]
+  };
+  let lang = "en", tab = "ps", side = "LONG";
+  const values = { ps: {}, pnl: {}, be: {} };
+  try {
+    lang = localStorage.getItem("tc_lang") || (navigator.language || "en").slice(0, 2);
   } catch (e) {
-    const msg = e instanceof CalcError ? (T[lang].errors[e.message] || T[lang].errors.INVALID) : T[lang].errors.INVALID;
-    out.innerHTML = `<div class="err">${esc(msg)}</div>`;
   }
-}
-
-function applyLang() {
-  document.documentElement.lang = lang;
-  document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
-  document.querySelectorAll(".lang button").forEach(b => b.setAttribute("aria-pressed", b.dataset.lang === lang));
-  renderFields(); compute();
-}
-
-document.querySelectorAll(".lang button").forEach(b => b.addEventListener("click", () => {
-  lang = b.dataset.lang; try { localStorage.setItem("tc_lang", lang); } catch (e) {} applyLang();
-}));
-document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => {
-  tab = b.dataset.tab;
-  document.querySelectorAll(".tabs button").forEach(x => x.setAttribute("aria-selected", x === b));
-  renderFields(); compute();
-}));
-document.querySelectorAll(".side button").forEach(b => b.addEventListener("click", () => {
-  side = b.dataset.side;
-  document.querySelectorAll(".side button").forEach(x => x.setAttribute("aria-pressed", x === b));
-  // flip untouched example prices so the defaults stay valid for the new side
-  const flip = (obj, key, a, b) => { if (obj[key] === a || obj[key] === b) obj[key] = side === "LONG" ? a : b; };
-  flip(values.ps, "stop", "95", "105"); flip(values.ps, "tp", "110", "90"); flip(values.pnl, "exit", "110", "90");
-  renderFields(); compute();
-}));
-applyLang();
+  if (!T[lang]) lang = "en";
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const t = (k) => {
+    var _a;
+    return (_a = T[lang][k]) != null ? _a : k;
+  };
+  const pctToRate = (v) => v === null ? null : D(v).div("100").toPlain();
+  const row = (a, b, cls = "", note = "") => '<div class="row '.concat(cls, '"><span>').concat(esc(a), '</span><span class="num">').concat(esc(b)).concat(note ? "<small>".concat(esc(note), "</small>") : "", "</span></div>");
+  const warnList = (ws) => ws.length ? '<ul class="warn">'.concat([...new Set(ws)].map((w) => "<li>".concat(esc(T[lang].warn[w] || w), "</li>")).join(""), "</ul>") : "";
+  document.querySelectorAll(".lang button").forEach((b) => b.addEventListener("click", () => {
+    lang = b.dataset.lang;
+    try {
+      localStorage.setItem("tc_lang", lang);
+    } catch (e) {
+    }
+    applyLang2();
+  }));
+  document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => {
+    tab = b.dataset.tab;
+    document.querySelectorAll(".tabs button").forEach((x) => x.setAttribute("aria-selected", x === b));
+    renderFields2();
+    compute2();
+  }));
+  document.querySelectorAll(".side button").forEach((b) => b.addEventListener("click", () => {
+    side = b.dataset.side;
+    document.querySelectorAll(".side button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+    const flip = (obj, key, a, b2) => {
+      if (obj[key] === a || obj[key] === b2) obj[key] = side === "LONG" ? a : b2;
+    };
+    flip(values.ps, "stop", "95", "105");
+    flip(values.ps, "tp", "110", "90");
+    flip(values.pnl, "exit", "110", "90");
+    renderFields2();
+    compute2();
+  }));
+  applyLang2();
 }
 </script>
 </body></html>
